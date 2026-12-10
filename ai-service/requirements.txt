@@ -1,0 +1,9 @@
+# Runtime dependencies. PyTorch / timm / scikit-learn / pytorch-grad-cam arrive in Phase 3.
+fastapi==0.163.1
+uvicorn[standard]==0.54.0
+python-multipart==0.0.34
+Pillow==13.0.0
+numpy==2.1.3
+# OpenCV's bundled FFmpeg decodes MP4/WEBM; no separate FFmpeg install is required.
+opencv-python-headless==4.10.0.84
+PyMuPDF==2.1

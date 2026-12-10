@@ -1,0 +1,175 @@
+"""Orchestrates decode -> preprocess -> model -> aggregate for images, videos and PDFs."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+from PIL import Image
+
+from app.config import Settings
+from app.explainability.render import overlay, png_base64
+from app.media.faces import FaceDetector, crop_face, get_detector, preprocessing_version
+from app.media.image import load_image
+from app.media.pdf import render_pdf
+from app.media.preprocess import PREPROCESSING_VERSION, preprocess_image
+from app.media.video import sample_video
+from app.models.base import DeepfakeModel
+from app.schemas import Aggregate, Coverage, ExplanationImages, InferenceResponse, ItemResult
+
+AGGREGATION_STRATEGY = (
+    "mean calibrated manipulation probability across SCORED items (truth score = 100 x (1 - mean p)); "
+    "maxRiskSequenceNumber marks the lowest-score item"
+)
+
+MOCK_NOTICE = (
+    "MOCK RESULT: placeholder values produced to test service communication. "
+    "No trained model was used. This is not a real authenticity assessment."
+)
+MODEL_NOTICE = (
+    "Automated assessment of detected faces. Scores are indicative, can be wrong, and are not forensic or "
+    "legal proof. Content without a detectable face cannot be scored."
+)
+EXPLANATION_NOTICE = (
+    "Heat maps are model explanations, not proof of manipulation. Grad-CAM (EfficientNet-B0 branch) highlights "
+    "regions that raised the manipulated-like score. Attention rollout (ViT-B/16 branch) shows where the "
+    "transformer looked, which does not necessarily mean those regions drove the verdict. The two methods "
+    "differ and may disagree."
+)
+NO_FACE_NOTE = "No face detected, so this item cannot be scored by the face-based model."
+
+
+@dataclass
+class Decoded:
+    images: list[Image.Image]
+    timestamps: list[Optional[float]]
+    pages: list[Optional[int]]
+    coverage: Coverage
+
+
+@lru_cache(maxsize=2)
+def _detector(path: str) -> FaceDetector:
+    return get_detector(path or None)
+
+
+def _decode(path: Path, media_type: str, settings: Settings, deadline: float) -> Decoded:
+    if media_type == "IMAGE":
+        return Decoded([load_image(path, settings)], [None], [None],
+                       Coverage(unit="image", analysed=1, total=1, sampling="single image, full frame"))
+    if media_type == "VIDEO":
+        s = sample_video(path, settings, deadline)
+        return Decoded([f.image for f in s.frames], [f.timestamp_seconds for f in s.frames],
+                       [None] * len(s.frames),
+                       Coverage(unit="frames", analysed=len(s.frames), total=s.total_frames,
+                                durationSeconds=s.duration_seconds,
+                                sampling=f"uniform temporal sampling, at most {settings.video_sample_frames} frames"))
+    if media_type == "PDF":
+        p = render_pdf(path, settings, deadline)
+        return Decoded([pg.image for pg in p.pages], [None] * len(p.pages), [pg.page_number for pg in p.pages],
+                       Coverage(unit="pages", analysed=len(p.pages), total=p.total_pages,
+                                sampling=(f"pages rendered at {settings.pdf_render_dpi} DPI, evenly spaced, "
+                                          f"at most {settings.max_pdf_pages_analysed} pages")))
+    raise ValueError(f"Unsupported media type {media_type}")  # callers validate the type first
+
+
+def analyse(path: Path, media_type: str, model: DeepfakeModel, settings: Settings) -> InferenceResponse:
+    started = time.monotonic()
+    decoded = _decode(path, media_type, settings, started + settings.request_timeout_seconds)
+    if model.info.inference_mode == "MOCK":
+        response = _analyse_mock(decoded, media_type, model)
+    else:
+        response = _analyse_model(decoded, media_type, model, settings)
+    response.processingMs = int((time.monotonic() - started) * 1000)
+    return response
+
+
+# ---- MOCK: placeholder values, never a detection ---------------------------------------------
+
+def _analyse_mock(d: Decoded, media_type: str, model: DeepfakeModel) -> InferenceResponse:
+    crop = media_type != "PDF"
+    arrays = [preprocess_image(img, center_crop=crop) for img in d.images]
+    probabilities = model.predict(np.stack(arrays))
+    items = [
+        ItemResult(sequenceNumber=i, timestampSeconds=d.timestamps[i], pageNumber=d.pages[i],
+                   truthScore=round(100.0 * (1.0 - p), 2), confidence=0.0, predictedClass="INCONCLUSIVE")
+        for i, p in enumerate(probabilities)
+    ]
+    worst = min(items, key=lambda it: it.truthScore)  # type: ignore[type-var,arg-type]
+    d.coverage.scored = len(items)
+    return InferenceResponse(
+        inferenceMode="MOCK", modelVersion=model.info.model_version,
+        preprocessingVersion=PREPROCESSING_VERSION, mediaType=media_type,  # type: ignore[arg-type]
+        aggregate=Aggregate(
+            truthScore=round(float(np.mean([it.truthScore for it in items])), 2),
+            confidence=0.0, predictedClass="INCONCLUSIVE", riskBand=None,
+            strategy=AGGREGATION_STRATEGY, maxRiskSequenceNumber=worst.sequenceNumber),
+        items=items, coverage=d.coverage, notice=MOCK_NOTICE, processingMs=0)
+
+
+# ---- MODEL: trained hybrid, face crops, calibrated -------------------------------------------
+
+def _analyse_model(d: Decoded, media_type: str, model: DeepfakeModel, settings: Settings) -> InferenceResponse:
+    calibration = model.calibration  # type: ignore[attr-defined]
+    detector = _detector(settings.face_model_path)
+
+    crops = [crop_face(img, detector) for img in d.images]
+    scored_idx = [i for i, c in enumerate(crops) if c is not None]
+    probs: dict[int, float] = {}
+    if scored_idx:
+        batch = np.stack([preprocess_image(crops[i], center_crop=False) for i in scored_idx])  # type: ignore[arg-type]
+        probs = dict(zip(scored_idx, model.predict(batch)))
+
+    items: list[ItemResult] = []
+    for i in range(len(d.images)):
+        if i in probs:
+            p = probs[i]
+            items.append(ItemResult(sequenceNumber=i, timestampSeconds=d.timestamps[i], pageNumber=d.pages[i],
+                                    truthScore=round(100.0 * (1.0 - p), 2), confidence=round(max(p, 1 - p), 4),
+                                    predictedClass=calibration.classify(p)))
+        else:
+            items.append(ItemResult(sequenceNumber=i, timestampSeconds=d.timestamps[i], pageNumber=d.pages[i],
+                                    truthScore=None, confidence=0.0, predictedClass="INCONCLUSIVE",
+                                    note=NO_FACE_NOTE))
+    d.coverage.scored = len(scored_idx)
+    explained = _explain(model, crops, probs, settings, items)
+
+    if probs:
+        mean_p = float(np.mean(list(probs.values())))
+        scored_items = [items[i] for i in scored_idx]
+        worst = min(scored_items, key=lambda it: it.truthScore)  # type: ignore[type-var,arg-type]
+        aggregate = Aggregate(
+            truthScore=round(100.0 * (1.0 - mean_p), 2),
+            confidence=round(max(mean_p, 1 - mean_p), 4),
+            predictedClass=calibration.classify(mean_p), riskBand=calibration.risk_band(mean_p),
+            strategy=AGGREGATION_STRATEGY, maxRiskSequenceNumber=worst.sequenceNumber)
+    else:  # nothing usable: never force a label (PRD 7.3)
+        aggregate = Aggregate(truthScore=None, confidence=0.0, predictedClass="INCONCLUSIVE", riskBand=None,
+                              strategy=AGGREGATION_STRATEGY, maxRiskSequenceNumber=None)
+
+    return InferenceResponse(
+        inferenceMode="MODEL", modelVersion=model.info.model_version,
+        preprocessingVersion=preprocessing_version(detector), mediaType=media_type,  # type: ignore[arg-type]
+        aggregate=aggregate, items=items, coverage=d.coverage, notice=MODEL_NOTICE,
+        explanationNotice=EXPLANATION_NOTICE if explained else None, processingMs=0)
+
+
+def _explain(model, crops, probs: dict[int, float], settings: Settings, items: list[ItemResult]) -> bool:
+    """Attach heat maps to the most suspicious scored items (highest p(manipulated)). Returns True if any."""
+    limit = settings.max_explained_items
+    if limit <= 0 or not probs or not hasattr(model, "explain"):
+        return False
+    chosen = sorted(probs, key=lambda i: probs[i], reverse=True)[:limit]
+    batch = np.stack([preprocess_image(crops[i], center_crop=False) for i in chosen])
+    cams, atts = model.explain(batch)
+    for k, i in enumerate(chosen):
+        face = crops[i]
+        items[i].explanation = ExplanationImages(
+            faceImage=png_base64(face),
+            gradcam=png_base64(overlay(face, cams[k])),
+            attention=png_base64(overlay(face, atts[k])),
+        )
+    return True

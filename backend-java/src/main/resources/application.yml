@@ -1,0 +1,50 @@
+server:
+  port: ${BACKEND_PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: truthlens-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/truthlens}
+    username: ${DB_USER:truthlens}
+    password: ${DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # schema is owned by Flyway migrations
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: ${MAX_UPLOAD_MB:100}MB
+      max-request-size: ${MAX_UPLOAD_MB:100}MB
+
+truthlens:
+  ai-service:
+    base-url: ${AI_SERVICE_URL:http://localhost:8000}
+    connect-timeout: 2s
+    read-timeout: 3s
+    inference-timeout: 150s
+    internal-token: ${AI_INTERNAL_API_TOKEN:}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  report:
+    # Printed in every report. Update together with docs/EVALUATION.md when the model changes.
+    performance-note: >-
+      The model was trained on Celeb-DF v2 and RTFS-10K face swaps. On held-out videos from those two sources it reached
+      a video-level ROC-AUC of 0.96 (Celeb-DF) and 0.99 (RTFS), and on a 96-fake / 96-real stress set from the RTFS
+      generators it flagged 82 of 96 fakes as manipulated. Face swaps made with tools it was not trained on, including
+      some high-quality ones, are still often missed, so results on such media are unreliable and "No manipulation
+      detected" must not be read as confirmation that media is authentic.
+  limits:
+    uploads-per-minute: ${UPLOADS_PER_MINUTE:30}   # per client address; 0 disables
+  upload:
+    max-image-mb: 20
+    max-video-mb: 100
+    max-pdf-mb: 50
+    max-image-pixels: 50000000   # ~7000x7000; guards against decompression bombs
+    retention-hours: 24
+    temp-dir: ${UPLOAD_TEMP_DIR:}   # blank = <OS temp>/truthlens-uploads

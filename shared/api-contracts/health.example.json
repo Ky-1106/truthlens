@@ -1,0 +1,18 @@
+{
+  "GET /api/v1/health (backend, public)": {
+    "requestId": "7c1f6c1e-2a5e-4b0f-9a63-5d1f2f3b8f10",
+    "status": "UP",
+    "service": "truthlens-backend",
+    "version": "0.1.0",
+    "aiService": { "status": "UP", "modelLoaded": false },
+    "timestamp": "2026-11-14T10:00:00Z"
+  },
+  "GET /health (ai-service, internal)": {
+    "status": "UP",
+    "service": "truthlens-ai-service",
+    "version": "0.1.0",
+    "modelLoaded": false,
+    "inferenceMode": "NONE",
+    "timestamp": "2026-11-14T10:00:00+00:00"
+  }
+}

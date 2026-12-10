@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens as RGB triplets so Tailwind opacity modifiers work. Dark is the default. */
+:root {
+  --bg: 11 18 32;
+  --surface: 17 26 46;
+  --border: 31 45 74;
+  --fg: 241 245 249;
+  --muted: 138 160 196;
+  --accent: 56 189 248;
+  --ok: 52 211 153;
+  --warn: 251 191 36;
+  --bad: 251 113 133;
+  color-scheme: dark;
+}
+
+:root.light {
+  --bg: 246 248 252;
+  --surface: 255 255 255;
+  --border: 214 222 236;
+  --fg: 15 23 42;
+  --muted: 82 98 128;
+  --accent: 2 132 199;
+  --ok: 5 150 105;
+  --warn: 180 83 9;
+  --bad: 190 18 60;
+  color-scheme: light;
+}
+
+html,
+body {
+  margin: 0;
+  background: rgb(var(--bg));
+  color: rgb(var(--fg));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

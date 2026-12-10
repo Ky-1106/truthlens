@@ -1,0 +1,26 @@
+{
+  "_comment": "Structured error codes shared by backend, AI service and extension. Frozen in Phase 1 (v0.2.0); additions need a PRD-consistent reason.",
+  "errorResponseShape": {
+    "requestId": "uuid",
+    "code": "ERROR_CODE",
+    "message": "Human-readable, actionable, never contains stack traces or paths",
+    "timestamp": "ISO-8601"
+  },
+  "codes": {
+    "INVALID_REQUEST": { "http": 400, "meaning": "Malformed request, missing file part, or bad identifier." },
+    "CONSENT_REQUIRED": { "http": 400, "meaning": "The user has not consented to submit the media." },
+    "EMPTY_FILE": { "http": 400, "meaning": "The uploaded file is empty." },
+    "UNSUPPORTED_MEDIA_TYPE": { "http": 415, "meaning": "File content is not a supported image, video or PDF, or extension/type disagree with the content." },
+    "FILE_TOO_LARGE": { "http": 413, "meaning": "File exceeds the size limit for its media type." },
+    "CORRUPTED_MEDIA": { "http": 422, "meaning": "File could not be decoded." },
+    "LIMIT_EXCEEDED": { "http": 422, "meaning": "Duration, page count, or image dimension limit exceeded." },
+    "NOT_FOUND": { "http": 404, "meaning": "Unknown URL or resource." },
+    "ANALYSIS_NOT_FOUND": { "http": 404, "meaning": "Unknown or already deleted analysis id." },
+    "ANALYSIS_TIMEOUT": { "http": 504, "meaning": "Processing exceeded the time limit (Phase 2+)." },
+    "AI_SERVICE_UNAVAILABLE": { "http": 503, "meaning": "The AI service cannot be reached (Phase 2+)." },
+    "MODEL_NOT_AVAILABLE": { "http": 503, "meaning": "No trained model is loaded; real inference is unavailable (Phase 2+)." },
+    "REPORT_NOT_AVAILABLE": { "http": 409, "meaning": "The analysis has not completed successfully, so no report can be produced." },
+    "REPORT_NOT_FOUND": { "http": 404, "meaning": "No stored report exists to delete." },
+    "INTERNAL_ERROR": { "http": 500, "meaning": "Unexpected failure; see logs by requestId." }
+  }
+}

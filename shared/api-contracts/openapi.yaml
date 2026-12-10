@@ -1,0 +1,166 @@
+openapi: 3.0.3
+info:
+  title: TruthLens public API
+  version: 0.6.0
+  description: |
+    Public REST API used by the browser extension. Jobs are queued, then analysed asynchronously by
+    the AI service. **Until the trained model exists (Phase 3), the AI service can only return
+    `inferenceMode: MOCK` placeholder values** (or fail with MODEL_NOT_AVAILABLE). A MOCK result must never be
+    shown as a real assessment. Real scores are indicative model outputs, not forensic or legal proof.
+servers:
+  - url: http://localhost:8081
+paths:
+  /api/v1/health:
+    get:
+      summary: Backend health
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Health" } } } }
+  /api/v1/analyses:
+    post:
+      summary: Create an analysis job
+      description: Validates the file content (magic bytes, extension, size, image dimensions) and creates a QUEUED job.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, consent]
+              properties:
+                file: { type: string, format: binary }
+                consent: { type: boolean, description: "Must be true: the user agrees to submit the media for analysis." }
+      responses:
+        "201": { description: Job created, content: { application/json: { schema: { $ref: "#/components/schemas/Analysis" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    get:
+      summary: List recent analyses (history)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: Newest first, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Analysis" } } } } }
+  /api/v1/analyses/{id}/report:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Download the forensic report (generated on first request)
+      parameters:
+        - { name: format, in: query, schema: { type: string, enum: [pdf, json], default: pdf } }
+      description: Attachment with Cache-Control no-store, X-Content-Type-Options nosniff and X-Report-Sha256 (SHA-256 of the file). 409 REPORT_NOT_AVAILABLE until the analysis has completed successfully.
+      responses:
+        "200": { description: The report file, content: { application/pdf: { schema: { type: string, format: binary } }, application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete the stored report files (the analysis is kept)
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/analyses/{id}/items/{sequence}/explanations/{kind}:
+    get:
+      summary: One heat-map image (PNG) for an analysed face
+      description: Returned with Cache-Control no-store and X-Content-Type-Options nosniff. Deleted with the analysis.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: sequence, in: path, required: true, schema: { type: integer } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [face, gradcam, attention] } }
+      responses:
+        "200": { description: PNG image, content: { image/png: { schema: { type: string, format: binary } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/analyses/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Get job status/result
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Analysis" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete the record and any stored media
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+components:
+  responses:
+    Error:
+      description: Structured error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Health:
+      type: object
+      properties:
+        requestId: { type: string }
+        status: { type: string, enum: [UP, DEGRADED, DOWN] }
+        service: { type: string }
+        version: { type: string }
+        aiService: { type: object, properties: { status: { type: string }, modelLoaded: { type: boolean } } }
+        timestamp: { type: string, format: date-time }
+    Analysis:
+      type: object
+      properties:
+        requestId: { type: string }
+        analysisId: { type: string, format: uuid }
+        status: { type: string, enum: [QUEUED, PROCESSING, COMPLETED, FAILED] }
+        mediaType: { type: string, enum: [IMAGE, VIDEO, PDF] }
+        originalFilename: { type: string, description: Sanitised }
+        fileSize: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        inferenceMode: { type: string, nullable: true, enum: [MOCK, MODEL], description: "MOCK = placeholder values testing service communication. Null until analysed." }
+        modelVersion: { type: string, nullable: true }
+        preprocessingVersion: { type: string, nullable: true }
+        truthScore: { type: number, nullable: true, description: "0-100; null until analysed. Meaningless when inferenceMode is MOCK." }
+        confidence: { type: number, nullable: true }
+        predictedClass: { type: string, nullable: true, enum: [REAL_LIKE, MANIPULATED_LIKE, INCONCLUSIVE] }
+        riskBand: { type: string, nullable: true, enum: [LOW, MEDIUM, HIGH] }
+        itemsAnalysed: { type: integer, nullable: true, description: "Frames / pages actually analysed" }
+        itemsTotal: { type: integer, nullable: true, description: "Frames / pages available in the media" }
+        itemsScored: { type: integer, nullable: true, description: "Items with a usable face that the model could score" }
+        durationSeconds: { type: number, nullable: true, description: "Video length in seconds (videos only), for a timeline axis" }
+        notice: { type: string, nullable: true }
+        explanationNotice: { type: string, nullable: true, description: "How to read the heat maps; present when heat maps exist" }
+        errorCode: { type: string, nullable: true }
+        failureMessage: { type: string, nullable: true, description: "User-safe reason when status is FAILED" }
+        items:
+          type: array
+          nullable: true
+          description: Per-frame / per-page results. Present on GET /analyses/{id} only.
+          items: { $ref: "#/components/schemas/AnalysisItem" }
+        reports:
+          type: array
+          description: Reports already generated for this analysis
+          items:
+            type: object
+            properties:
+              format: { type: string, enum: [pdf, json] }
+              generatedAt: { type: string, format: date-time }
+              sizeBytes: { type: integer, format: int64 }
+              sha256: { type: string }
+    AnalysisItem:
+      type: object
+      properties:
+        sequenceNumber: { type: integer }
+        timestampSeconds: { type: number, nullable: true, description: "Video frames" }
+        pageNumber: { type: integer, nullable: true, description: "PDF pages, 1-based" }
+        truthScore: { type: number }
+        confidence: { type: number }
+        predictedClass: { type: string }
+        note: { type: string, nullable: true, description: "Why the item was not scored, e.g. no face detected" }
+        explanation:
+          type: object
+          nullable: true
+          description: Relative URLs of the stored heat-map images; only for the most suspicious scored items
+          properties:
+            face: { type: string }
+            gradcam: { type: string, description: "Grad-CAM, EfficientNet-B0 branch" }
+            attention: { type: string, description: "Attention rollout, ViT-B/16 branch (not Grad-CAM)" }
+    Error:
+      type: object
+      properties:
+        requestId: { type: string }
+        code: { type: string }
+        message: { type: string }
+        timestamp: { type: string, format: date-time }

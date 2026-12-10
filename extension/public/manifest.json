@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "TruthLens",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "description": "AI-assisted multimedia authenticity assessment. Results are indicative, not forensic or legal proof.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "TruthLens"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["contextMenus"],
+  "host_permissions": ["http://localhost:8080/*", "http://localhost:8081/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}

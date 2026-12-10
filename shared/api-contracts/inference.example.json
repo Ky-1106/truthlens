@@ -1,0 +1,27 @@
+{
+  "_comment": "POST /internal/v1/inference (Java -> Python, private). Multipart: file + mediaType (IMAGE|VIDEO|PDF). Header X-Internal-Token when configured. Example is a MOCK response (Phase 2).",
+  "response": {
+    "inferenceMode": "MOCK",
+    "modelVersion": "mock-0.1 (NOT A REAL MODEL)",
+    "preprocessingVersion": "full-frame-224-imagenet-v0",
+    "mediaType": "VIDEO",
+    "aggregate": {
+      "truthScore": 54.75,
+      "confidence": 0.0,
+      "predictedClass": "INCONCLUSIVE",
+      "riskBand": null,
+      "strategy": "mean truth score across analysed items; maxRiskSequenceNumber marks the lowest-score item",
+      "maxRiskSequenceNumber": 10
+    },
+    "items": [
+      { "sequenceNumber": 0, "timestampSeconds": 0.0, "pageNumber": null, "truthScore": 49.0, "confidence": 0.0, "predictedClass": "INCONCLUSIVE" }
+    ],
+    "coverage": { "unit": "frames", "analysed": 16, "total": 120, "sampling": "uniform temporal sampling, at most 16 frames" },
+    "notice": "MOCK RESULT: placeholder values produced to test service communication. No trained model was used. This is not a real authenticity assessment.",
+    "processingMs": 480
+  },
+  "errors": {
+    "shape": { "code": "CORRUPTED_MEDIA", "message": "The video could not be opened or decoded." },
+    "codes": ["INVALID_REQUEST", "UNAUTHORIZED", "UNSUPPORTED_MEDIA_TYPE", "FILE_TOO_LARGE", "CORRUPTED_MEDIA", "LIMIT_EXCEEDED", "ANALYSIS_TIMEOUT", "MODEL_NOT_AVAILABLE", "AI_SERVICE_UNAVAILABLE", "INTERNAL_ERROR"]
+  }
+}
