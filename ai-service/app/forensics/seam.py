@@ -38,6 +38,7 @@ class SeamResult:
     reason: Optional[str] = None  # why the neck could not be assessed
     score: Optional[float] = None  # 0-1 paste score
     flagged: bool = False
+    strong: bool = False  # the learned paste detector is very confident (verdict becomes manipulated-like)
     features: dict = field(default_factory=dict)
     crop: Optional[Image.Image] = None  # head-and-neck crop (224x224)
     heat: Optional[np.ndarray] = None  # mismatch map for that crop, values 0-1

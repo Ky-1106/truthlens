@@ -214,8 +214,10 @@ Corrected test results (replace the earlier FaceForensics++ figures):
 The earlier conclusion that adding FaceForensics++ (v3) did not improve its held-out methods still holds. v3 does better on the methods it
 trained on than previously reported. v3 was trained on the colliding crops, so its training data had less variety than intended.
 
-## Pasted-face check (2026-12-12)
+## Pasted-face check (2026-12-12, updated 2026-12-13)
 
 Face/neck seam analysis added to the pipeline; method, test set and results in `docs/PASTED_FACE.md`. On held-out synthetic pasted-face tests it flags 97% (hard edge),
 72% (feathered), 52% (colour matched) and 57% (independent generator) of assessable images at about 4% false flags on real frames. The Celeb-DF, RTFS-10K and stress-set
 figures above are for the deep model alone and are unchanged (run with `AI_SEAM_ANALYSIS=0` to reproduce them exactly).
+
+2026-12-13: a learned paste detector was added for realistic pastes; on unseen people it flags 97-99% of our synthetic pastes and about 5-6% of real frames. Final verdicts for every image type are in `docs/PASTED_FACE.md`.

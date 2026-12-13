@@ -38,11 +38,11 @@ const seamOnly = (seq: number): AnalysisItem =>
   });
 
 describe("ExplanationViewer, pasted-face check", () => {
-  it("opens on the neck/jaw map when a paste was flagged, and labels it as a measurement", () => {
+  it("opens on the neck/jaw map when a paste was flagged, and labels it as an indicator", () => {
     render(<ExplanationViewer analysis={{ ...analysis([item(0, 30, true, { explanation: { face: "/f", gradcam: "/g", attention: "/a", seam: "/s" } })]), paste: PASTE }} />);
     expect(screen.getByRole("img")).toHaveAttribute("src", expect.stringContaining("/s"));
-    expect(screen.getByText(/Face\/neck mismatch map/)).toBeInTheDocument();
-    expect(screen.getByText(/not a model explanation/)).toBeInTheDocument();
+    expect(screen.getByText(/Neck\/jaw seam map/)).toBeInTheDocument();
+    expect(screen.getByText(/An indicator, not proof/)).toBeInTheDocument();
   });
 
   it("offers only the views that exist for an item that has just the mismatch map", () => {

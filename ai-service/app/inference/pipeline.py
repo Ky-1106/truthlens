@@ -14,7 +14,7 @@ from PIL import Image
 from app.config import Settings
 from app.explainability.render import overlay, png_base64
 from app.forensics import paste as paste_logic
-from app.forensics.seam import analyse_seam
+from app.forensics.seam import SeamResult, analyse_seam
 from app.media.faces import FaceDetector, crop_from_box, get_detector, largest_face, preprocessing_version
 from app.media.image import load_image
 from app.media.pdf import render_pdf
@@ -43,8 +43,9 @@ EXPLANATION_NOTICE = (
     "differ and may disagree."
 )
 SEAM_EXPLANATION_NOTICE = (
-    " The face/neck mismatch map is a measurement of skin colour, texture and edge differences between the face and the "
-    "neck, not a neural-network explanation. Warmer colours mark areas that do not match the face."
+    " The neck/jaw map marks where the seam of a pasted face is suspected, from a measurement of skin colour, texture and edge "
+    "differences between face and neck and, when installed, a detector trained on synthetic pastes. Warmer colours mark the "
+    "suspected seam. It is an indicator, not proof."
 )
 NO_FACE_NOTE = "No face detected, so this item cannot be scored by the face-based model."
 
@@ -143,7 +144,7 @@ def _analyse_model(d: Decoded, media_type: str, model: DeepfakeModel, settings: 
                                     note=NO_FACE_NOTE))
     d.coverage.scored = len(scored_idx)
     explained = _explain(model, crops, probs, settings, items)
-    seam_results = _seam(d.images, boxes, scored_idx, items, settings) if settings.seam_analysis else None
+    seam_results = _seam(d.images, boxes, scored_idx, items, settings, model) if settings.seam_analysis else None
 
     if probs:
         mean_p = float(np.mean(list(probs.values())))
@@ -173,21 +174,55 @@ def _analyse_model(d: Decoded, media_type: str, model: DeepfakeModel, settings: 
         explanationNotice=notice.strip() or None, processingMs=0)
 
 
-def _seam(images, boxes, scored_idx, items: list[ItemResult], settings: Settings) -> dict:
-    """Face/neck seam analysis of every scored item. Maps are attached to the most suspicious items (flagged ones first)."""
-    results = {i: analyse_seam(images[i], boxes[i], with_map=False) for i in scored_idx}
-    for i, r in results.items():
-        items[i].seam = SeamItem(assessable=r.assessable, flagged=r.flagged, score=None if r.score is None else round(r.score, 4), reason=r.reason)
+def _learned(images, boxes, scored_idx, model):
+    """PasteNet scores and maps for the scored items: ({index: (score, map)}, detector), or ({}, None) when it is not installed."""
+    import torch
+    from app.forensics.paste_net import crop_box, crop_to, load_detector
+
+    detector = load_detector(getattr(model, "device", torch.device("cpu")))
+    if detector is None or not scored_idx:
+        return {}, None
+    crops = []
+    for i in scored_idx:
+        arr = np.asarray(images[i].convert("RGB"))
+        b = boxes[i]
+        left, top, side = crop_box((int(b.x), int(b.y), int(b.w), int(b.h)), arr.shape)
+        crops.append(crop_to(arr, left, top, side))
+    scores, maps = detector.predict(crops)
+    return {i: (float(scores[k]), maps[k], crops[k]) for k, i in enumerate(scored_idx)}, detector
+
+
+def _seam(images, boxes, scored_idx, items: list[ItemResult], settings: Settings, model) -> dict:
+    """Pasted-face analysis of every scored item: the rule-based face/neck seam analysis plus the learned detector (PasteNet) when installed.
+    An item is flagged when either finds a paste. Maps go to the most suspicious flagged items: the learned map where the learned detector
+    flagged the item, otherwise the face/neck mismatch map."""
+    rules = {i: analyse_seam(images[i], boxes[i], with_map=False) for i in scored_idx}
+    learned, detector = _learned(images, boxes, scored_idx, model)
+    combined: dict[int, SeamResult] = {}
+    for i in scored_idx:
+        r, l = rules[i], learned.get(i)
+        learned_flag = l is not None and l[0] >= detector.threshold
+        scores = [x for x in (r.score, None if l is None else l[0]) if x is not None]
+        assessable = r.assessable or l is not None
+        strong = l is not None and l[0] >= detector.strong_threshold
+        combined[i] = SeamResult(assessable=assessable, reason=None if assessable else r.reason, score=max(scores) if scores else None,
+                                 flagged=bool(r.flagged or learned_flag), strong=bool(strong))
+        items[i].seam = SeamItem(assessable=assessable, flagged=combined[i].flagged, reason=combined[i].reason,
+                                 score=None if not scores else round(max(scores), 4), learnedScore=None if l is None else round(l[0], 4))
     limit = max(settings.max_explained_items, 1)
-    ranked = sorted((i for i in scored_idx if results[i].assessable and results[i].flagged), key=lambda i: results[i].score or 0.0, reverse=True)[:limit]
+    ranked = sorted((i for i in scored_idx if combined[i].flagged), key=lambda i: combined[i].score or 0.0, reverse=True)[:limit]
     for i in ranked:
-        full = analyse_seam(images[i], boxes[i], with_map=True)
-        image = png_base64(overlay(full.crop, full.heat))
+        l = learned.get(i)
+        if l is not None and l[0] >= detector.threshold:
+            image = png_base64(overlay(Image.fromarray(l[2]), l[1]))
+        else:
+            full = analyse_seam(images[i], boxes[i], with_map=True)
+            image = png_base64(overlay(full.crop, full.heat))
         ex = items[i].explanation
         if ex is None:
             ex = items[i].explanation = ExplanationImages(faceImage=png_base64(crop_from_box(images[i], boxes[i])), gradcam=None, attention=None)
         ex.seamImage = image
-    return results
+    return combined
 
 
 def _explain(model, crops, probs: dict[int, float], settings: Settings, items: list[ItemResult]) -> bool:

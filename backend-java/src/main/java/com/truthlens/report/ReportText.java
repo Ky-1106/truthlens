@@ -33,9 +33,10 @@ final class ReportText {
             "Heat maps are model explanations, not proof of manipulation. Grad-CAM (EfficientNet-B0 branch) highlights regions that "
                     + "raised the manipulated-like score. Attention rollout (ViT-B/16 branch) shows where the transformer looked, which "
                     + "does not necessarily mean those regions drove the verdict. The two methods differ and may disagree.",
-            "The face/neck seam check looks for signs that a face was pasted onto another head. It works only where the neck is visible "
-                    + "and skin-coloured, can miss careful pastes with matching skin tone and lighting, and can flag real photos with makeup, "
-                    + "harsh light or a tan line. Its mismatch map is a measurement of skin differences, not a neural-network explanation.",
+            "The pasted-face check looks for signs that a face was pasted onto another head: a skin colour, texture and edge comparison "
+                    + "of face and neck, and a detector trained on synthetic pastes. It can miss pastes unlike those it was built on, can flag "
+                    + "real photos (for example with makeup, harsh light or a tan line), and its seam map shows where a seam is suspected, "
+                    + "not proof of a paste.",
             "PDF analysis examines rendered page images only; embedded signatures, metadata and document provenance are not verified.",
             "This report does not establish chain of custody, authorship or the origin of the file.");
 
@@ -56,7 +57,7 @@ final class ReportText {
             case "face" -> "Face crop analysed by the model (no overlay)";
             case "gradcam" -> "Grad-CAM, EfficientNet-B0 (local features): warmer colours raised the manipulated-like score";
             case "attention" -> "Attention rollout, ViT-B/16 (global features): warmer colours show where the transformer looked";
-            case "seam" -> "Face/neck mismatch map: warmer colours mark neck or jaw areas whose skin does not match the face (a measurement, not a model explanation)";
+            case "seam" -> "Neck/jaw seam map: warmer colours mark the suspected seam of a pasted face at the jawline, chin and neck (an indicator, not proof)";
             default -> kind;
         };
     }

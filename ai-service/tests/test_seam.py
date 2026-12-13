@@ -62,6 +62,16 @@ def test_not_assessable_is_reported_with_the_reason():
     assert f.status == "NOT_ASSESSABLE" and "covered" in f.message
 
 
+def test_strong_finding_makes_the_verdict_manipulated_like():
+    strong = [seam.SeamResult(assessable=True, flagged=True, strong=True, score=0.99)]
+    finding = paste.summarise(strong)
+    assert finding.strong and "very likely" in finding.message
+    assert paste.raise_verdict("REAL_LIKE", "LOW", finding) == ("MANIPULATED_LIKE", "HIGH", True)
+    assert paste.raise_verdict("MANIPULATED_LIKE", "HIGH", finding) == ("MANIPULATED_LIKE", "HIGH", False)
+    weak = paste.summarise([seam.SeamResult(assessable=True, flagged=True, strong=False, score=0.5)])
+    assert not weak.strong and paste.raise_verdict("REAL_LIKE", "LOW", weak)[0] == "INCONCLUSIVE"
+
+
 def test_flagged_paste_never_leaves_real_like():
     flagged = PasteFinding(status="FLAGGED", message="x")
     assert paste.raise_verdict("REAL_LIKE", "LOW", flagged) == ("INCONCLUSIVE", "MEDIUM", True)

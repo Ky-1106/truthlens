@@ -185,7 +185,7 @@ ai-service\.venv\Scripts\python.exe scripts\option2_pipeline.py        # v2 (Cel
 ai-service\.venv\Scripts\python.exe scripts\sbi_pipeline.py            # self-blended-images experiment, about 2.5 hours
 ai-service\.venv\Scripts\python.exe scripts\faceforensics_pipeline.py  # FaceForensics++ experiment, about 3 hours
 ```
-Progress is written to a log file next to each dataset (for example `<datasets>\stress-rtfs\option2.log`). The detailed training notes are in `docs\TRAINING.md`.
+Progress is written to a log file next to each dataset (for example `datasets\stress-rtfs\option2.log`). The detailed training notes are in `docs\TRAINING.md`.
 
 ---
 
@@ -202,7 +202,8 @@ Progress is written to a log file next to each dataset (for example `<datasets>\
   .venv\Scripts\python.exe -m training.paste_eval endtoend    # final verdicts per image type (slow)
   cd ..
   ```
-* **Unfinished work, safe to ignore:** a second, learned detector for very seamless pastes was started (`ai-service\training\paste_gen.py` and `paste_net.py`, and a "seamless" test tier). It is **not connected to the app** and has not been trained. Its first step (`python -m training.paste_net pool`) stopped with an error and was not investigated. The app works the same without it.
+* **The learned detector (PasteNet)** adds a second check for realistic pastes: code in `ai-service\app\forensics\paste_net.py` and `ai-service\training\paste_net.py`, weights in `ai-service\models_paste` (not in the repository, back them up with `models_v2`).
+  Without that folder the app still works and uses the rule-based check only. To rebuild it: `ai-service\.venv\Scripts\python.exe -m training.paste_net pool`, then `train`, `threshold` and `eval` (the frame pool and the test images need `datasets\pasted`; about 1.5 hours; results are written to `datasets\pasted\paste_net_report.json`). Details and limits are in `docs\PASTED_FACE.md`.
 
 ---
 

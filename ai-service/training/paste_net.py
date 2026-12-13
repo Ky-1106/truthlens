@@ -5,7 +5,7 @@ blend seam is. It is trained on pastes generated on the fly from real frames (tr
 "seamless" generator of ``training/paste_gen.py``, with the exact blend boundary as the target of the map. Real frames get the same JPEG/resize
 treatment so compression cannot be used as a shortcut. It does NOT replace the deepfake model; it is an additional check.
 
-Usage:  python -m training.paste_net pool | train | eval | all
+Usage:  python -m training.paste_net pool | train | threshold | eval | all
 """
 
 from __future__ import annotations
@@ -19,61 +19,20 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import timm
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 from PIL import Image
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, Dataset
 
+from app.forensics.paste_net import SIZE, PasteNet, crop_box, crop_to, to_tensor
+
 DATA = Path(__import__("os").environ.get("TRUTHLENS_DATA", str(Path(__file__).resolve().parents[3] / "datasets")))
 POOL = DATA / "pasted" / "pool"
 OUT_DIR = Path(__file__).resolve().parents[1] / "models_paste"
-SIZE = 224
-MEAN, STD = np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224, 0.225], np.float32)
 
 
-# ---------------------------------------------------------------- model
-class PasteNet(nn.Module):
-    def __init__(self, pretrained: bool = True) -> None:
-        super().__init__()
-        self.backbone = timm.create_model("efficientnet_b0", pretrained=pretrained, features_only=True, out_indices=(2, 3, 4))
-        ch = self.backbone.feature_info.channels()  # 40, 112, 320 at strides 8, 16, 32
-        self.lat = nn.ModuleList([nn.Conv2d(c, 64, 1) for c in ch])
-        self.seg = nn.Sequential(nn.Conv2d(64, 64, 3, padding=1), nn.BatchNorm2d(64), nn.ReLU(), nn.Conv2d(64, 1, 1))
-        self.cls = nn.Sequential(nn.Dropout(0.3), nn.Linear(ch[-1] + 1, 1))
-
-    def forward(self, x):
-        f1, f2, f3 = self.backbone(x)
-        p = self.lat[2](f3)
-        p = F.interpolate(p, size=f2.shape[-2:], mode="bilinear", align_corners=False) + self.lat[1](f2)
-        p = F.interpolate(p, size=f1.shape[-2:], mode="bilinear", align_corners=False) + self.lat[0](f1)
-        seg = self.seg(p)  # (B,1,28,28)
-        pooled = torch.cat([f3.mean((2, 3)), seg.amax((1, 2, 3)).unsqueeze(1)], dim=1)
-        return self.cls(pooled).squeeze(1), seg
-
-
-def to_tensor(rgb_u8: np.ndarray) -> torch.Tensor:
-    return torch.from_numpy(((rgb_u8.astype(np.float32) / 255.0 - MEAN) / STD).transpose(2, 0, 1))
-
-
-# ---------------------------------------------------------------- crops
-def crop_box(box, shape, jitter: random.Random | None = None):
-    """Head-and-neck crop box (left, top, side), the same geometry as app.forensics.seam.head_neck_crop, with optional jitter for training."""
-    x, y, w, h = box
-    if jitter:
-        x, y = x + jitter.uniform(-0.05, 0.05) * w, y + jitter.uniform(-0.05, 0.05) * h
-        w, h = w * jitter.uniform(0.93, 1.07), h * jitter.uniform(0.93, 1.07)
-    H, W = shape[:2]
-    side = min(2.1 * max(w, h), float(min(W, H)))
-    cx, cy = x + w / 2, y + h * 0.8
-    return min(max(cx - side / 2, 0.0), W - side), min(max(cy - side / 2, 0.0), H - side), side
-
-
-def crop_to(img, left, top, side, interp=cv2.INTER_AREA):
-    l, t, s = int(round(left)), int(round(top)), int(round(side))
-    return cv2.resize(img[t:t + s, l:l + s], (SIZE, SIZE), interpolation=interp)
+# model and crop geometry live in app/forensics/paste_net.py (shared with the AI service)
 
 
 def degrade(bgr, rng: random.Random):
@@ -92,12 +51,13 @@ def boundary_target(mask: np.ndarray, box) -> np.ndarray:
     """Where the blend seam is: a band around the pasted region's outline (thicker below, where jaw and neck meet the paste)."""
     h = max(int(box[3] * 0.07), 3)
     m = (mask > 0.5).astype(np.uint8)
+    lower_only = (np.arange(m.shape[0])[:, None] > box[1] + 0.55 * box[3]).astype(np.float32)  # the jawline, chin and neck part of the seam
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * h + 1, 2 * h + 1))
     band = cv2.dilate(m, k) - cv2.erode(m, k)
     low = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3 * h + 1, 3 * h + 1)))
     ys = np.arange(m.shape[0])[:, None]
     lower = ((ys > box[1] + 0.6 * box[3]) & (low > 0)).astype(np.uint8)  # extra width on the lower face outline
-    return np.clip(band + lower * (low - m), 0, 1).astype(np.float32)
+    return np.clip(band + lower * (low - m), 0, 1).astype(np.float32) * lower_only
 
 
 # ---------------------------------------------------------------- real-frame pool
@@ -204,12 +164,15 @@ class PasteData(Dataset):
 
 
 # ---------------------------------------------------------------- training
-def train(epochs: int = 6, per_epoch: int = 6000) -> None:
+def train(epochs: int = 3, per_epoch: int = 6000) -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     net = PasteNet().to(dev)
-    opt = torch.optim.AdamW([{"params": net.backbone.parameters(), "lr": 1e-4}, {"params": [p for n, p in net.named_parameters() if not n.startswith("backbone")], "lr": 5e-4}], weight_decay=1e-2)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=[1e-4, 5e-4], total_steps=epochs * (per_epoch // 24), pct_start=0.15)
+    init = OUT_DIR.parent / "models_paste_v1_ring" / "paste_net.pt"  # start from the first detector's backbone and seam head
+    if init.is_file():
+        net.load_state_dict({k: v for k, v in torch.load(init, map_location="cpu", weights_only=True).items() if not k.startswith("cls")}, strict=False)
+    opt = torch.optim.AdamW([{"params": net.backbone.parameters(), "lr": 5e-5}, {"params": [p for n, p in net.named_parameters() if not n.startswith("backbone")], "lr": 3e-4}], weight_decay=1e-2)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=[5e-5, 3e-4], total_steps=epochs * (per_epoch // 24), pct_start=0.15)
     val = DataLoader(PasteData("val", 1200, seed=7, train=False), batch_size=48, num_workers=3)
     best, log = -1.0, open(OUT_DIR / "train_log.jsonl", "a", encoding="utf-8")
     for ep in range(1, epochs + 1):
@@ -236,9 +199,77 @@ def train(epochs: int = 6, per_epoch: int = 6000) -> None:
     print("best val AUC", best)
 
 
+def load_net(dev):
+    net = PasteNet(pretrained=False)
+    net.load_state_dict(torch.load(OUT_DIR / "paste_net.pt", map_location="cpu", weights_only=True))
+    return net.to(dev).eval()
+
+
+@torch.no_grad()
+def fit_threshold() -> float:
+    """Decision threshold: at most about 5% of validation REAL frames flagged."""
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    net = load_net(dev)
+    scores = []
+    for x, y, g in DataLoader(PasteData("val", 1600, seed=11, train=False), batch_size=48, num_workers=3):
+        p = torch.sigmoid(net(x.to(dev))[0]).cpu().numpy()
+        scores += [float(v) for v, lab in zip(p, y.tolist()) if lab == 0]
+    thr = float(np.percentile(scores, 95))
+    (OUT_DIR / "paste_net.json").write_text(json.dumps({"version": "paste-net-v2", "threshold": thr, "manipulated_threshold": 0.9, "validation_real_frames": len(scores)}, indent=1), encoding="utf-8")
+    print("threshold", round(thr, 4), "from", len(scores), "validation real frames")
+    return thr
+
+
+@torch.no_grad()
+def evaluate() -> dict:
+    """Per image type on the TEST people (paste_eval manifest): share flagged, AUC against real frames, and where the heat map points."""
+    from app.media.faces import HaarFaceDetector, largest_face
+    from training.paste_eval import load_rows, zone_share
+
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    net, det = load_net(dev), HaarFaceDetector()
+    thr = json.loads((OUT_DIR / "paste_net.json").read_text())["threshold"]
+    rows = [r for r in load_rows() if r["split"] == "test"]
+    tiers = ["real", "real_jpeg", "hard", "feathered", "colour_matched", "poisson", "varied", "seamless", "ai_swap"]
+    res, real_scores = {}, []
+    for tier in tiers:
+        scores, shares, peaks = [], [], []
+        for r in [x for x in rows if x["tier"] == tier]:
+            img = cv2.imread(r["path"])
+            b = largest_face(Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)), det)
+            if b is None:
+                continue
+            box = (int(b.x), int(b.y), int(b.w), int(b.h))
+            left, top, side = crop_box(box, img.shape)
+            crop = cv2.cvtColor(crop_to(img, left, top, side), cv2.COLOR_BGR2RGB)
+            logit, seg = net(to_tensor(crop)[None].to(dev))
+            p = float(torch.sigmoid(logit)[0])
+            scores.append(p)
+            if tier in ("hard", "feathered", "colour_matched", "poisson", "varied", "seamless") and p >= thr:
+                heat = F.interpolate(torch.sigmoid(seg), size=(SIZE, SIZE), mode="bilinear")[0, 0].cpu().numpy()
+                s, pk = zone_share(heat, (left, top, side), b, img.shape)
+                if s is not None:
+                    shares.append(s); peaks.append(pk)
+        if tier == "real":
+            real_scores = scores
+        entry = {"images": len(scores), "flagged": float(np.mean(np.array(scores) >= thr))}
+        if tier in tiers[2:8]:
+            entry["auc_vs_real"] = float(roc_auc_score([0] * len(real_scores) + [1] * len(scores), real_scores + scores))
+            if shares:
+                entry["heat_in_neck_jaw_zone"] = float(np.mean(shares)); entry["peak_in_zone"] = float(np.mean(peaks))
+        res[tier] = entry
+        print(tier.ljust(15), json.dumps({k: round(v, 3) for k, v in entry.items()}), flush=True)
+    (DATA / "pasted" / "paste_net_report.json").write_text(json.dumps({"threshold": thr, "tiers": res}, indent=1), encoding="utf-8")
+    return res
+
+
 if __name__ == "__main__":
     step = sys.argv[1] if len(sys.argv) > 1 else "all"
     if step in ("pool", "all"):
         build_pool()
     if step in ("train", "all"):
         train()
+    if step in ("threshold", "all"):
+        fit_threshold()
+    if step in ("eval", "all"):
+        evaluate()

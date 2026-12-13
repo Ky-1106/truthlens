@@ -26,9 +26,9 @@ const VIEWS: { id: View; label: string; heading: string; caption: string }[] = [
   {
     id: "seam",
     label: "Neck/jaw",
-    heading: "Face/neck mismatch map · pasted-face check",
+    heading: "Neck/jaw seam map · pasted-face check",
     caption:
-      "Warmer colours mark neck or jaw areas whose skin colour, texture or edge does not match the face. This is a measurement of differences, not a model explanation.",
+      "Warmer colours mark the suspected seam at the jawline, chin and neck, found by the pasted-face check (a skin-mismatch measurement and a detector trained on synthetic pastes). An indicator, not proof.",
   },
 ];
 

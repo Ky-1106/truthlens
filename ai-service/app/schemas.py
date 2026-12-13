@@ -18,7 +18,7 @@ class ExplanationImages(BaseModel):
     faceImage: str  # the exact face crop the model saw
     gradcam: Optional[str] = None  # Grad-CAM overlay, EfficientNet-B0 (local/CNN) branch
     attention: Optional[str] = None  # attention-rollout overlay, ViT-B/16 (global) branch
-    seamImage: Optional[str] = None  # face/neck mismatch map on a head-and-neck crop (measurement, not a neural explanation)
+    seamImage: Optional[str] = None  # neck/jaw seam map on a head-and-neck crop (skin-mismatch measurement or learned paste detector; an indicator, not proof)
 
 
 class SeamItem(BaseModel):
@@ -28,6 +28,7 @@ class SeamItem(BaseModel):
     flagged: bool = False
     score: Optional[float] = None  # 0-1 paste score
     reason: Optional[str] = None  # why the neck could not be assessed
+    learnedScore: Optional[float] = None  # score of the learned paste detector (PasteNet), when it is installed
 
 
 class ItemResult(BaseModel):
@@ -64,6 +65,7 @@ class PasteFinding(BaseModel):
     assessedItems: int = 0
     flaggedItems: int = 0
     raisedVerdict: bool = False  # the overall verdict was raised because of this finding
+    strong: bool = False  # the learned detector is very confident; the verdict is then manipulated-like
     message: str
 
 
