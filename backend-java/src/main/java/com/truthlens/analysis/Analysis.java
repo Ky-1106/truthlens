@@ -84,6 +84,24 @@ public class Analysis {
     @Column(name = "duration_seconds")
     private Double durationSeconds;
 
+    @Column(name = "paste_status")
+    private String pasteStatus;
+
+    @Column(name = "paste_score")
+    private Double pasteScore;
+
+    @Column(name = "paste_assessed")
+    private Integer pasteAssessed;
+
+    @Column(name = "paste_flagged")
+    private Integer pasteFlagged;
+
+    @Column(name = "paste_raised")
+    private Boolean pasteRaised;
+
+    @Column(name = "paste_message")
+    private String pasteMessage;
+
     protected Analysis() {}
 
     public Analysis(UUID id, Instant createdAt, Instant expiresAt, MediaType mediaType,
@@ -113,6 +131,14 @@ public class Analysis {
         this.durationSeconds = r.coverage() == null ? null : r.coverage().durationSeconds();
         this.explanationNotice = r.explanationNotice() == null ? null
                 : r.explanationNotice().substring(0, Math.min(r.explanationNotice().length(), 800));
+        var paste = r.aggregate().paste();
+        this.pasteStatus = paste == null ? null : paste.status();
+        this.pasteScore = paste == null ? null : paste.score();
+        this.pasteAssessed = paste == null ? null : paste.assessedItems();
+        this.pasteFlagged = paste == null ? null : paste.flaggedItems();
+        this.pasteRaised = paste == null ? null : paste.raisedVerdict();
+        this.pasteMessage = paste == null || paste.message() == null ? null
+                : paste.message().substring(0, Math.min(paste.message().length(), 400));
         this.errorCode = null;
         this.failureMessage = null;
     }
@@ -149,4 +175,10 @@ public class Analysis {
     public String getFailureMessage() { return failureMessage; }
     public String getExplanationNotice() { return explanationNotice; }
     public Double getDurationSeconds() { return durationSeconds; }
+    public String getPasteStatus() { return pasteStatus; }
+    public Double getPasteScore() { return pasteScore; }
+    public Integer getPasteAssessed() { return pasteAssessed; }
+    public Integer getPasteFlagged() { return pasteFlagged; }
+    public Boolean getPasteRaised() { return pasteRaised; }
+    public String getPasteMessage() { return pasteMessage; }
 }

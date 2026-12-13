@@ -120,6 +120,36 @@ class AnalysisProcessorTest {
     }
 
     @Test
+    void pasteFindingSeamImageAndItemScoresAreStored() throws Exception {
+        AiInferenceResponse response = new AiInferenceResponse("MODEL", "hybrid-test", "face-crop-test", "IMAGE",
+                new AiInferenceResponse.Aggregate(80.0, 0.6, "INCONCLUSIVE", "MEDIUM", "mean", 0,
+                        new AiInferenceResponse.Paste("FLAGGED", 0.93, 1, 1, true, "Face and neck do not match")),
+                List.of(new AiInferenceResponse.Item(0, null, null, 80.0, 0.6, "REAL_LIKE", null,
+                        new AiInferenceResponse.Explanation(PNG_B64, null, null, PNG_B64),
+                        new AiInferenceResponse.Seam(true, true, 0.93, null))),
+                new AiInferenceResponse.Coverage("image", 1, 1, 1, null, "single"), "Automated assessment.", null, 5);
+        when(client.analyse(any(), any(), any())).thenReturn(response);
+
+        processor.process(job.getId());
+
+        assertThat(job.getStatus()).isEqualTo(AnalysisStatus.COMPLETED);
+        assertThat(job.getPasteStatus()).isEqualTo("FLAGGED");
+        assertThat(job.getPasteScore()).isEqualTo(0.93);
+        assertThat(job.getPasteRaised()).isTrue();
+        assertThat(job.getPasteMessage()).contains("do not match");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Iterable<AnalysisItem>> items = ArgumentCaptor.forClass(Iterable.class);
+        verify(itemRepository).saveAll(items.capture());
+        AnalysisItem saved = items.getValue().iterator().next();
+        assertThat(saved.getPasteFlagged()).isTrue();
+        assertThat(saved.getPasteScore()).isEqualTo(0.93);
+        ArgumentCaptor<AnalysisArtifact> artifacts = ArgumentCaptor.forClass(AnalysisArtifact.class);
+        verify(artifactRepository, org.mockito.Mockito.times(2)).save(artifacts.capture()); // face + seam, no Grad-CAM/attention
+        assertThat(artifacts.getAllValues()).extracting(AnalysisArtifact::getKind)
+                .containsExactly(ArtifactKind.FACE, ArtifactKind.SEAM);
+    }
+
+    @Test
     void invalidExplanationImageIsSkippedWithoutFailingTheAnalysis() throws Exception {
         String notPng = java.util.Base64.getEncoder().encodeToString("<html>not a png</html>".getBytes());
         when(client.analyse(any(), any(), any())).thenReturn(withExplanation(PNG_B64, notPng, PNG_B64));

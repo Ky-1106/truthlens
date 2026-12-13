@@ -83,16 +83,23 @@ def get_detector(model_path: Optional[str] = None) -> FaceDetector:
     return HaarFaceDetector()
 
 
+def largest_face(img: Image.Image, detector: FaceDetector) -> Optional[FaceBox]:
+    """The largest detected face in the full image (original pixel coordinates), or None."""
+    boxes = detector.detect(np.asarray(img.convert("RGB")))
+    return max(boxes, key=lambda b: b.w * b.h) if boxes else None
+
+
 def crop_face(img: Image.Image, detector: FaceDetector, size: int = CROP_SIZE) -> Optional[Image.Image]:
     """Crop the largest detected face (square, with margin) and resize; None when no face is found."""
-    rgb = np.asarray(img.convert("RGB"))
-    boxes = detector.detect(rgb)
-    if not boxes:
-        return None
-    face = max(boxes, key=lambda b: b.w * b.h)
+    face = largest_face(img, detector)
+    return None if face is None else crop_from_box(img, face, size)
+
+
+def crop_from_box(img: Image.Image, face: FaceBox, size: int = CROP_SIZE) -> Image.Image:
+    """Square crop around an already detected face (margin CROP_MARGIN), resized to ``size``."""
     side = max(face.w, face.h) * CROP_MARGIN
     cx, cy = face.x + face.w / 2, face.y + face.h / 2
-    h, w = rgb.shape[:2]
+    w, h = img.size
     side = min(side, float(min(h, w)))
     left = min(max(cx - side / 2, 0.0), w - side)
     top = min(max(cy - side / 2, 0.0), h - side)

@@ -39,10 +39,29 @@ public class AnalysisItem {
     @Column(name = "note")
     private String note;
 
+    @Column(name = "paste_assessable")
+    private Boolean pasteAssessable;
+
+    @Column(name = "paste_flagged")
+    private Boolean pasteFlagged;
+
+    @Column(name = "paste_score")
+    private Double pasteScore;
+
     protected AnalysisItem() {}
 
     public AnalysisItem(UUID analysisId, int sequenceNumber, Double timestampSeconds, Integer pageNumber,
             Double truthScore, double confidence, String predictedClass, String note) {
+        this(analysisId, sequenceNumber, timestampSeconds, pageNumber, truthScore, confidence, predictedClass, note,
+                null, null, null);
+    }
+
+    public AnalysisItem(UUID analysisId, int sequenceNumber, Double timestampSeconds, Integer pageNumber,
+            Double truthScore, double confidence, String predictedClass, String note, Boolean pasteAssessable,
+            Boolean pasteFlagged, Double pasteScore) {
+        this.pasteAssessable = pasteAssessable;
+        this.pasteFlagged = pasteFlagged;
+        this.pasteScore = pasteScore;
         this.id = UUID.randomUUID();
         this.analysisId = analysisId;
         this.sequenceNumber = sequenceNumber;
@@ -62,4 +81,7 @@ public class AnalysisItem {
     public double getConfidence() { return confidence; }
     public String getPredictedClass() { return predictedClass; }
     public String getNote() { return note; }
+    public Boolean getPasteAssessable() { return pasteAssessable; }
+    public Boolean getPasteFlagged() { return pasteFlagged; }
+    public Double getPasteScore() { return pasteScore; }
 }

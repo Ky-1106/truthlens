@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import dataclasses
 import json
 import time
@@ -36,7 +37,9 @@ def process(job: dict) -> dict:
     from app.media.video import sample_video
 
     video, rel_root = Path(job["abs_path"]), job["path"]
-    stem = Path(rel_root).stem
+    # The folder is part of the name: datasets such as FaceForensics++ reuse the same file name for every manipulation method,
+    # and a name built from the file alone made those videos overwrite each other's crops.
+    stem = f"{Path(rel_root).stem}_{hashlib.sha1(rel_root.encode('utf-8')).hexdigest()[:8]}"
     rows, no_face = [], 0
     try:
         sample = sample_video(video, _worker["settings"], time.monotonic() + 600)

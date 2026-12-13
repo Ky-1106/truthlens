@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Analysis, AnalysisItem } from "../services/analyses";
 import { explanationUrl } from "../services/explanations";
 
-type View = "face" | "gradcam" | "attention";
+type View = "face" | "gradcam" | "attention" | "seam";
 
 const VIEWS: { id: View; label: string; heading: string; caption: string }[] = [
   {
@@ -23,6 +23,13 @@ const VIEWS: { id: View; label: string; heading: string; caption: string }[] = [
     heading: "Attention rollout · ViT-B/16 (global features)",
     caption: "Warmer colours mark where the transformer looked. This is not Grad-CAM, and attention does not necessarily mean influence.",
   },
+  {
+    id: "seam",
+    label: "Neck/jaw",
+    heading: "Face/neck mismatch map · pasted-face check",
+    caption:
+      "Warmer colours mark neck or jaw areas whose skin colour, texture or edge does not match the face. This is a measurement of differences, not a model explanation.",
+  },
 ];
 
 function itemLabel(item: AnalysisItem, mediaType: Analysis["mediaType"]): string {
@@ -42,7 +49,12 @@ interface Props {
 export function ExplanationViewer({ analysis, selectedSequence: controlledSeq, onSelect }: Props) {
   const explained = (analysis.items ?? []).filter((i) => i.explanation !== null && i.truthScore !== null);
   // Most suspicious first (lowest authenticity score).
-  explained.sort((a, b) => (a.truthScore ?? 100) - (b.truthScore ?? 100));
+  const pasteFlagged = analysis.paste?.status === "FLAGGED";
+  explained.sort(
+    (a, b) =>
+      (pasteFlagged ? Number(!!b.explanation?.seam) - Number(!!a.explanation?.seam) : 0) ||
+      (a.truthScore ?? 100) - (b.truthScore ?? 100),
+  );
 
   const [internalSeq, setInternalSeq] = useState<number | null>(explained[0]?.sequenceNumber ?? null);
   const selectedSeq = controlledSeq !== undefined ? controlledSeq : internalSeq;
@@ -50,14 +62,17 @@ export function ExplanationViewer({ analysis, selectedSequence: controlledSeq, o
     onSelect?.(seq);
     setInternalSeq(seq);
   };
-  const [view, setView] = useState<View>("gradcam");
+  const [chosenView, setChosenView] = useState<View | null>(null);
   const [failed, setFailed] = useState<Set<string>>(new Set());
 
   if (explained.length === 0) return null;
   const current = explained.find((i) => i.sequenceNumber === selectedSeq) ?? explained[0];
   const links = current.explanation!;
+  const available = VIEWS.filter((v) => !!links[v.id]);
+  const preferred: View = chosenView ?? (pasteFlagged && links.seam ? "seam" : "gradcam");
+  const view: View = links[preferred] ? preferred : links.seam ? "seam" : "face";
   const meta = VIEWS.find((v) => v.id === view)!;
-  const src = explanationUrl(links[view]);
+  const src = explanationUrl(links[view] as string);
   const key = `${current.sequenceNumber}:${view}`;
 
   return (
@@ -83,12 +98,12 @@ export function ExplanationViewer({ analysis, selectedSequence: controlledSeq, o
       )}
 
       <div role="group" aria-label="Choose a view" className="flex gap-1">
-        {VIEWS.map((v) => (
+        {available.map((v) => (
           <button
             key={v.id}
             type="button"
             aria-pressed={v.id === view}
-            onClick={() => setView(v.id)}
+            onClick={() => setChosenView(v.id)}
             className={`flex-1 rounded px-2 py-1 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               v.id === view ? "bg-surface text-fg ring-1 ring-line" : "text-muted hover:text-fg"
             }`}

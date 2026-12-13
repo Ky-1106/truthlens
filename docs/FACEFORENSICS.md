@@ -22,3 +22,6 @@ Data location (outside the repository, never to be committed or redistributed): 
 ## Status
 
 Done (2026-11-23). 1,500 videos downloaded (2.6 GB); pipeline completed in 174 minutes. **Result: v3 does not beat v2** (see docs/EVALUATION.md, section on v3): held-out-method AUC 0.693 against 0.716, seen-method AUC 0.708 against 0.708, more false alarms (19% of real FaceForensics++ videos). v2 stays live.
+
+**Correction (2026-12-10):** a file-naming bug made crops from different methods overwrite each other; the figures above are superseded
+by the corrected table in `docs/EVALUATION.md`.

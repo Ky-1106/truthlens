@@ -30,6 +30,34 @@ function analysis(items: AnalysisItem[], mediaType: Analysis["mediaType"] = "VID
   };
 }
 
+const PASTE = { status: "FLAGGED" as const, score: 0.93, assessedItems: 1, flaggedItems: 1, raisedVerdict: true, message: "Face and neck do not match" };
+const seamOnly = (seq: number): AnalysisItem =>
+  item(seq, 80, true, {
+    explanation: { face: `/api/v1/analyses/a1/items/${seq}/explanations/face`, gradcam: null, attention: null,
+      seam: `/api/v1/analyses/a1/items/${seq}/explanations/seam` },
+  });
+
+describe("ExplanationViewer, pasted-face check", () => {
+  it("opens on the neck/jaw map when a paste was flagged, and labels it as a measurement", () => {
+    render(<ExplanationViewer analysis={{ ...analysis([item(0, 30, true, { explanation: { face: "/f", gradcam: "/g", attention: "/a", seam: "/s" } })]), paste: PASTE }} />);
+    expect(screen.getByRole("img")).toHaveAttribute("src", expect.stringContaining("/s"));
+    expect(screen.getByText(/Face\/neck mismatch map/)).toBeInTheDocument();
+    expect(screen.getByText(/not a model explanation/)).toBeInTheDocument();
+  });
+
+  it("offers only the views that exist for an item that has just the mismatch map", () => {
+    render(<ExplanationViewer analysis={{ ...analysis([seamOnly(0)], "IMAGE"), paste: PASTE }} />);
+    const views = within(screen.getByRole("group", { name: "Choose a view" })).getAllByRole("button");
+    expect(views.map((b) => b.textContent)).toEqual(["Original", "Neck/jaw"]);
+    expect(screen.getByRole("img")).toHaveAttribute("src", expect.stringContaining("/explanations/seam"));
+  });
+
+  it("still opens on Grad-CAM when nothing was flagged", () => {
+    render(<ExplanationViewer analysis={analysis([item(0, 30, true, { explanation: { face: "/f", gradcam: "/g", attention: "/a", seam: "/s" } })])} />);
+    expect(screen.getByRole("img")).toHaveAttribute("src", expect.stringContaining("/g"));
+  });
+});
+
 describe("ExplanationViewer", () => {
   it("renders nothing when no item has explanation images", () => {
     const { container } = render(<ExplanationViewer analysis={analysis([item(0, 40, false)])} />);

@@ -2,6 +2,7 @@ import type { Analysis, AnalysisStatus } from "../services/analyses";
 import { formatBytes, formatDateTime } from "../services/format";
 import { useState } from "react";
 import { ExplanationViewer } from "./ExplanationViewer";
+import { PasteNotice } from "./PasteNotice";
 import { PageResults } from "./PageResults";
 import { ReportPanel } from "./ReportPanel";
 import { VideoTimeline } from "./VideoTimeline";
@@ -100,6 +101,7 @@ export function JobCard({ analysis, onDelete, onOpen, compact }: Props) {
               )}
             </p>
           )}
+          {!isMock && analysis.paste && <PasteNotice paste={analysis.paste} />}
           {!isMock && analysis.inferenceMode === "MODEL" && analysis.truthScore !== null && (
             <div role="note" className="space-y-1 rounded-md border border-warn/40 bg-warn/5 px-2 py-1.5 text-xs text-fg">
               <p>

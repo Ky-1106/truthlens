@@ -36,6 +36,24 @@ export interface Analysis {
   items: AnalysisItem[] | null;
   /** Reports already generated for this analysis (downloadable / deletable). */
   reports: ReportInfo[];
+  /** Face/neck seam check (pasted-face indicator); absent on analyses made before the check existed. */
+  paste?: PasteFinding | null;
+}
+
+export interface PasteFinding {
+  status: "FLAGGED" | "NOT_FLAGGED" | "NOT_ASSESSABLE";
+  score: number | null;
+  assessedItems: number | null;
+  flaggedItems: number | null;
+  /** The overall assessment was raised because of this finding. */
+  raisedVerdict: boolean;
+  message: string;
+}
+
+export interface ItemSeam {
+  assessable: boolean | null;
+  flagged: boolean | null;
+  score: number | null;
 }
 
 export interface ReportInfo {
@@ -56,12 +74,15 @@ export interface AnalysisItem {
   note: string | null;
   /** Relative API paths of the stored heat-map images; null when none were produced. */
   explanation: ExplanationLinks | null;
+  seam?: ItemSeam | null;
 }
 
 export interface ExplanationLinks {
   face: string;
-  gradcam: string;
-  attention: string;
+  /** Overlays are null when not produced (an item can have only the face/neck mismatch map). */
+  gradcam: string | null;
+  attention: string | null;
+  seam?: string | null;
 }
 
 export async function createAnalysis(file: File, consent: boolean, signal?: AbortSignal): Promise<Analysis> {

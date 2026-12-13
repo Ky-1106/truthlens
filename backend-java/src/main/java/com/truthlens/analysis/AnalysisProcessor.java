@@ -82,7 +82,10 @@ public class AnalysisProcessor {
             if (response != null) {
                 List<AnalysisItem> items = response.items().stream()
                         .map(i -> new AnalysisItem(id, i.sequenceNumber(), i.timestampSeconds(), i.pageNumber(),
-                                i.truthScore(), i.confidence(), i.predictedClass(), i.note()))
+                                i.truthScore(), i.confidence(), i.predictedClass(), i.note(),
+                                i.seam() == null ? null : i.seam().assessable(),
+                                i.seam() == null ? null : i.seam().flagged(),
+                                i.seam() == null ? null : i.seam().score()))
                         .toList();
                 itemRepository.saveAll(items);
                 storeExplanations(id, response);
@@ -99,8 +102,15 @@ public class AnalysisProcessor {
                     continue;
                 }
                 save(id, item.sequenceNumber(), ArtifactKind.FACE, e.faceImage());
-                save(id, item.sequenceNumber(), ArtifactKind.GRADCAM, e.gradcam());
-                save(id, item.sequenceNumber(), ArtifactKind.ATTENTION, e.attention());
+                if (e.gradcam() != null) {
+                    save(id, item.sequenceNumber(), ArtifactKind.GRADCAM, e.gradcam());
+                }
+                if (e.attention() != null) {
+                    save(id, item.sequenceNumber(), ArtifactKind.ATTENTION, e.attention());
+                }
+                if (e.seamImage() != null) {
+                    save(id, item.sequenceNumber(), ArtifactKind.SEAM, e.seamImage());
+                }
             }
         } catch (RuntimeException ex) {
             log.warn("Could not store explanation images for {} ({})", id, ex.getClass().getSimpleName());

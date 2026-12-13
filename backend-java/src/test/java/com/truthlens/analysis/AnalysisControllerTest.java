@@ -156,12 +156,30 @@ class AnalysisControllerTest {
         AnalysisItem item = new AnalysisItem(id, 0, null, null, 20.0, 0.8, "MANIPULATED_LIKE", null);
         when(service.get(id)).thenReturn(sample());
         when(service.items(id)).thenReturn(List.of(item));
-        when(service.artifacts(id)).thenReturn(List.of(new AnalysisArtifact(id, 0, ArtifactKind.FACE, "a.png")));
+        when(service.artifacts(id)).thenReturn(List.of(new AnalysisArtifact(id, 0, ArtifactKind.FACE, "a.png"),
+                new AnalysisArtifact(id, 0, ArtifactKind.GRADCAM, "b.png"), new AnalysisArtifact(id, 0, ArtifactKind.ATTENTION, "c.png")));
 
         mvc.perform(get("/api/v1/analyses/" + id))
                 .andExpect(jsonPath("$.items[0].explanation.face")
                         .value("/api/v1/analyses/" + id + "/items/0/explanations/face"))
-                .andExpect(jsonPath("$.items[0].explanation.gradcam").value("/api/v1/analyses/" + id + "/items/0/explanations/gradcam"));
+                .andExpect(jsonPath("$.items[0].explanation.gradcam").value("/api/v1/analyses/" + id + "/items/0/explanations/gradcam"))
+                .andExpect(jsonPath("$.items[0].explanation.seam").doesNotExist()); // no mismatch map was stored for this item
+    }
+
+    @Test
+    void seamMapLinkAndPasteFindingAreReturned() throws Exception {
+        UUID id = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        AnalysisItem item = new AnalysisItem(id, 0, null, null, 80.0, 0.6, "REAL_LIKE", null, true, true, 0.93);
+        when(service.get(id)).thenReturn(sample());
+        when(service.items(id)).thenReturn(List.of(item));
+        when(service.artifacts(id)).thenReturn(List.of(new AnalysisArtifact(id, 0, ArtifactKind.FACE, "a.png"),
+                new AnalysisArtifact(id, 0, ArtifactKind.SEAM, "d.png")));
+
+        mvc.perform(get("/api/v1/analyses/" + id))
+                .andExpect(jsonPath("$.items[0].explanation.seam").value("/api/v1/analyses/" + id + "/items/0/explanations/seam"))
+                .andExpect(jsonPath("$.items[0].explanation.gradcam").doesNotExist())
+                .andExpect(jsonPath("$.items[0].seam.flagged").value(true))
+                .andExpect(jsonPath("$.items[0].seam.score").value(0.93));
     }
 
     @Test

@@ -50,6 +50,7 @@ class Settings:
     request_timeout_seconds: int
     max_explained_items: int  # how many most-suspicious scored items get heat maps (0 = none)
     max_concurrent_jobs: int
+    seam_analysis: bool = True  # face/neck seam analysis (pasted-face indicators); AI_SEAM_ANALYSIS=0 switches it off
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -74,6 +75,7 @@ class Settings:
             request_timeout_seconds=_int_env("AI_REQUEST_TIMEOUT_SECONDS", 120),
             max_explained_items=_int_env("AI_MAX_EXPLAINED", 3),
             max_concurrent_jobs=_int_env("AI_MAX_CONCURRENT_JOBS", 2),
+            seam_analysis=os.environ.get("AI_SEAM_ANALYSIS", "1").strip().lower() not in ("0", "false", "no", "off"),
         )
 
 

@@ -16,8 +16,18 @@ class ExplanationImages(BaseModel):
     """Base64 PNGs (224x224) for one analysed face. Model explanations, not proof of manipulation."""
 
     faceImage: str  # the exact face crop the model saw
-    gradcam: str  # Grad-CAM overlay, EfficientNet-B0 (local/CNN) branch
-    attention: str  # attention-rollout overlay, ViT-B/16 (global) branch
+    gradcam: Optional[str] = None  # Grad-CAM overlay, EfficientNet-B0 (local/CNN) branch
+    attention: Optional[str] = None  # attention-rollout overlay, ViT-B/16 (global) branch
+    seamImage: Optional[str] = None  # face/neck mismatch map on a head-and-neck crop (measurement, not a neural explanation)
+
+
+class SeamItem(BaseModel):
+    """Face/neck seam analysis of one item (indicator of a pasted face)."""
+
+    assessable: bool
+    flagged: bool = False
+    score: Optional[float] = None  # 0-1 paste score
+    reason: Optional[str] = None  # why the neck could not be assessed
 
 
 class ItemResult(BaseModel):
@@ -31,6 +41,7 @@ class ItemResult(BaseModel):
     predictedClass: PredictedClass
     note: Optional[str] = None  # why an item was not scored, e.g. no face detected
     explanation: Optional[ExplanationImages] = None  # only for the most suspicious scored items
+    seam: Optional[SeamItem] = None
 
 
 class Coverage(BaseModel):
@@ -42,6 +53,20 @@ class Coverage(BaseModel):
     sampling: str  # human-readable description of how items were chosen
 
 
+PasteStatus = Literal["FLAGGED", "NOT_FLAGGED", "NOT_ASSESSABLE"]
+
+
+class PasteFinding(BaseModel):
+    """File-level result of the face/neck seam analysis."""
+
+    status: PasteStatus
+    score: Optional[float] = None  # mean paste score of the assessable items
+    assessedItems: int = 0
+    flaggedItems: int = 0
+    raisedVerdict: bool = False  # the overall verdict was raised because of this finding
+    message: str
+
+
 class Aggregate(BaseModel):
     truthScore: Optional[float] = None  # None when nothing could be scored
     confidence: float
@@ -49,6 +74,7 @@ class Aggregate(BaseModel):
     riskBand: Optional[RiskBand] = None
     strategy: str  # documented aggregation strategy
     maxRiskSequenceNumber: Optional[int] = None  # scored item with the lowest truth score
+    paste: Optional[PasteFinding] = None
 
 
 class InferenceResponse(BaseModel):

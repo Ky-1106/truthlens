@@ -66,7 +66,10 @@ public class ReportDocumentFactory {
                 itemInfos,
                 evidence(a.getId(), artifacts),
                 ReportText.LIMITATIONS,
-                props.performanceNote());
+                props.performanceNote(),
+                a.getPasteStatus() == null ? null
+                        : new ReportDocument.PasteInfo(a.getPasteStatus(), a.getPasteScore(), a.getPasteAssessed(),
+                                a.getPasteFlagged(), Boolean.TRUE.equals(a.getPasteRaised()), a.getPasteMessage()));
     }
 
     /** Pages of a PDF that were not analysed (derived from the analysed page numbers and the page total). */

@@ -179,7 +179,7 @@ class ReportOutputTest {
         assertThat(r.get("result").get("truthScore").asDouble()).isEqualTo(12.0);
         assertThat(r.get("coverage").get("analysed").asInt()).isEqualTo(3);
         assertThat(r.get("items")).hasSize(3);
-        assertThat(r.get("evidence")).hasSize(3);
+        assertThat(r.get("evidence")).hasSize(com.truthlens.analysis.ArtifactKind.values().length); // one entry per image kind
         assertThat(r.get("evidence").get(0).get("sha256").asText()).hasSize(64);
         assertThat(r.get("limitations").size()).isGreaterThanOrEqualTo(5);
         assertThat(r.get("notice").asText()).contains("not forensic or legal proof");

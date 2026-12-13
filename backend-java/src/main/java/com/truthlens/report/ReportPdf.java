@@ -118,7 +118,28 @@ public final class ReportPdf {
         }
         pdf.add(spacer(3));
         pdf.add(new Paragraph(r.scoreMeaning(), SMALL));
+        pasteFinding(pdf, doc);
         pdf.add(spacer(8));
+    }
+
+    private static void pasteFinding(Document pdf, ReportDocument doc) throws DocumentException {
+        ReportDocument.PasteInfo p = doc.paste();
+        if (p == null) {
+            return;
+        }
+        pdf.add(spacer(6));
+        pdf.add(new Paragraph("Pasted-face check (face/neck seam)", BOLD));
+        String status = switch (p.status()) {
+            case "FLAGGED" -> "Possible pasted face";
+            case "NOT_FLAGGED" -> "No face/neck mismatch found";
+            default -> "Could not be assessed";
+        };
+        pdf.add(new Paragraph(status + (p.score() == null ? "" : String.format(" (paste score %.2f; %d of %d assessed items flagged)",
+                p.score(), p.flaggedItems() == null ? 0 : p.flaggedItems(), p.assessedItems() == null ? 0 : p.assessedItems())), BODY));
+        pdf.add(new Paragraph(p.message(), SMALL));
+        if (p.raisedVerdict()) {
+            pdf.add(new Paragraph("The overall assessment above was raised because of this finding.", BOLD));
+        }
     }
 
     private static void fileAndAnalysis(Document pdf, ReportDocument doc) throws DocumentException {
@@ -193,9 +214,11 @@ public final class ReportPdf {
                     : item.timestampSeconds() != null ? String.format("Frame at %.1f s", item.timestampSeconds()) : "Image";
             String score = item == null || item.truthScore() == null ? "" : String.format(" - score %.0f, %s", item.truthScore(), item.assessment());
             pdf.add(new Paragraph(label + score, BOLD));
-            PdfPTable row = new PdfPTable(3);
+            List<String> kinds = doc.evidence().stream().filter(x -> x.itemSequenceNumber() == seq)
+                    .map(ReportDocument.EvidenceInfo::kind).toList();
+            PdfPTable row = new PdfPTable(kinds.size());
             row.setWidthPercentage(100);
-            for (String kind : new String[] {"face", "gradcam", "attention"}) {
+            for (String kind : kinds) {
                 PdfPCell c = new PdfPCell();
                 c.setBorder(Rectangle.NO_BORDER);
                 c.setPadding(3);

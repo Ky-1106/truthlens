@@ -174,3 +174,48 @@ Honest reading:
 - The share flagged is nearly identical for every method (42% for a trained and a held-out one), so the detector may be reacting to the target video rather than the manipulation (hypothesis, not tested). Fakes of one target video from different methods look alike.
 - Possible limits: only 170 training videos per method, c23 compression, FaceForensics++ has no person labels (the same person can occur in different splits), 36 test videos per method (wide intervals), one run, one seed.
 - The project's own clip is still scored real-like. Model v2 stays the live model; v3 is kept in `models_v3_ffpp` for reference.
+
+## Run 4: self-blended images (v4), 2026-12-10: not adopted
+
+Same data as v2 (Celeb-DF + RTFS-10K) plus self-blended fakes made from real faces (`ai-service/training/sbi.py`, a landmark-free
+approximation of Shiohara & Yamasaki 2022) and stronger compression/blur/noise augmentation. `scripts/sbi_pipeline.py`, 11 epochs,
+141 minutes including tests. Model in `ai-service/models_v4_sbi`. Video level; binary metrics at 0.5.
+
+| Test | v2 (live) | v4 |
+|---|---|---|
+| Celeb-DF test ROC-AUC | **0.957** | 0.900 |
+| Celeb-DF real videos flagged (of 135) | **13** | 29 |
+| RTFS-10K test ROC-AUC | 0.989 | 0.989 |
+| Stress set ROC-AUC | 0.981 | 0.981 |
+| Stress set fakes flagged by service verdict (of 96) | **82** | 64 |
+| Stress set real flagged (of 96) | 3 | **0** |
+| FaceForensics++ ROC-AUC, corrected crops (unused in training by both) | 0.700 | 0.741 (intervals overlap) |
+| FaceForensics++ fakes caught at 0.5 (of 180) | 25 | 92 |
+| FaceForensics++ real flagged at 0.5 (of 36) | **1** | 7 |
+| Project team's own deepfake, p(manipulated) | 0.076 (real-like) | 0.101 (real-like) |
+
+**Decision: keep v2.** v4 loses clearly on Celeb-DF, its gain on FaceForensics++ is within the uncertainty, and it still misses the own clip.
+
+## Correction (2026-12-10): FaceForensics++ crops had overwritten each other
+
+`training/extract_frames.py` named crops after the video file name only. FaceForensics++ uses the same file name for every
+manipulation method, so crops from different methods overwrote each other and the earlier per-method and FaceForensics++ numbers
+(v2 and v3) were computed on mixed images. Celeb-DF and RTFS-10K crops have unique names and are not affected. The naming now includes
+a hash of the folder path, and the FaceForensics++ **test** faces were re-extracted (`datasets/faceforensics/crops_fixed_test`).
+
+Corrected test results (replace the earlier FaceForensics++ figures):
+
+| Model | AUC all methods | AUC held-out methods (NeuralTextures, FaceShifter) | AUC Deepfakes/Face2Face/FaceSwap | Real flagged at 0.5 |
+|---|---|---|---|---|
+| v2 | 0.700 | 0.723 | 0.685 | 3% |
+| v3 (trained with FF++) | 0.816 | 0.689 | 0.900 | 28% |
+| v4 | 0.741 | 0.711 | 0.761 | 19% |
+
+The earlier conclusion that adding FaceForensics++ (v3) did not improve its held-out methods still holds. v3 does better on the methods it
+trained on than previously reported. v3 was trained on the colliding crops, so its training data had less variety than intended.
+
+## Pasted-face check (2026-12-12)
+
+Face/neck seam analysis added to the pipeline; method, test set and results in `docs/PASTED_FACE.md`. On held-out synthetic pasted-face tests it flags 97% (hard edge),
+72% (feathered), 52% (colour matched) and 57% (independent generator) of assessable images at about 4% false flags on real frames. The Celeb-DF, RTFS-10K and stress-set
+figures above are for the deep model alone and are unchanged (run with `AI_SEAM_ANALYSIS=0` to reproduce them exactly).

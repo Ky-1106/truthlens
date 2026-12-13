@@ -1,0 +1,44 @@
+{
+ "version": "seam-lr-v1",
+ "mean": {
+  "chroma_diff": 10.01170239022476,
+  "lightness_diff": 14.670096549697702,
+  "sharpness_logratio": 1.237210294581793,
+  "noise_logratio": 0.4434071402370031,
+  "jaw_edge_ratio": 2.101530216642328,
+  "jaw_step_chroma": 5.860594278166049,
+  "jaw_step_lightness": 10.019197949891762,
+  "jaw_step_texture": 1.9229984057380218
+ },
+ "std": {
+  "chroma_diff": 6.814813546148934,
+  "lightness_diff": 10.716311764254685,
+  "sharpness_logratio": 0.970387685419275,
+  "noise_logratio": 0.7707151700770071,
+  "jaw_edge_ratio": 1.110317005138471,
+  "jaw_step_chroma": 4.47863245695618,
+  "jaw_step_lightness": 7.126446132722803,
+  "jaw_step_texture": 1.3921873514021625
+ },
+ "coef": {
+  "chroma_diff": 0.049874575976304875,
+  "lightness_diff": 0.0607347249329268,
+  "sharpness_logratio": 0.039008023782599766,
+  "noise_logratio": 0.045413775973161,
+  "jaw_edge_ratio": 0.4948546666152498,
+  "jaw_step_chroma": 0.7698919079907618,
+  "jaw_step_lightness": 0.04410300292732941,
+  "jaw_step_texture": 2.7543961532963257
+ },
+ "intercept": 1.4198725640265306,
+ "threshold": 0.6563637068535227,
+ "fitted_on": {
+  "train_rows": 1052,
+  "validation_real_rows": 193,
+  "tiers": [
+   "hard",
+   "feathered",
+   "colour_matched"
+  ]
+ }
+}

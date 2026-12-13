@@ -33,6 +33,7 @@ from app.models.hybrid_model import CALIBRATION_NAME, CHECKPOINT_NAME
 from app.models.precision import use_fp16
 from training.data import FrameDataset, balanced_sampler, read_rows
 from training.evaluate import collect_logits, evaluate_rows
+from training.sbi import SBIDataset, sbi_sampler
 
 
 def set_seed(seed: int) -> None:
@@ -61,8 +62,13 @@ def run_stage(net, stage, epochs, lr_head, lr_backbone, train_rows, val_rows, de
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(epochs, 1))
     scaler = torch.amp.GradScaler("cuda", enabled=state["amp"])
     loss_fn = nn.BCEWithLogitsLoss()
-    loader = DataLoader(FrameDataset(train_rows, train=True), batch_size=args.batch_size,
-                        sampler=balanced_sampler(train_rows, args.samples_per_epoch), num_workers=args.workers,
+    if getattr(args, "sbi", False):  # self-blended images + stronger degradation (training/sbi.py)
+        dataset = SBIDataset(train_rows)
+        sampler = sbi_sampler(dataset.rows, args.samples_per_epoch)
+    else:
+        dataset = FrameDataset(train_rows, train=True)
+        sampler = balanced_sampler(train_rows, args.samples_per_epoch)
+    loader = DataLoader(dataset, batch_size=args.batch_size, sampler=sampler, num_workers=args.workers,
                         drop_last=True, persistent_workers=args.workers > 0)
     stale = 0
     for epoch in range(1, epochs + 1):
@@ -132,6 +138,7 @@ def main() -> None:
     ap.add_argument("--samples-per-epoch", type=int, default=0, help="frames drawn per epoch (0 = all)")
     ap.add_argument("--precision", default="auto", choices=["auto", "fp16", "fp32"])
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--sbi", action="store_true", help="add self-blended fakes and stronger degradation to training")
     ap.add_argument("--max-steps", type=int, default=0, help="limit steps per epoch (smoke tests)")
     ap.add_argument("--no-pretrained", action="store_true", help="random init (offline smoke tests only)")
     ap.add_argument("--synthetic", action="store_true", help="mark outputs as synthetic smoke-test data")

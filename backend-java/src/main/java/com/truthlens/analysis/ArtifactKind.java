@@ -7,7 +7,8 @@ import java.util.Optional;
 public enum ArtifactKind {
     FACE("face"),
     GRADCAM("gradcam"),
-    ATTENTION("attention");
+    ATTENTION("attention"),
+    SEAM("seam");
 
     private final String segment;
 

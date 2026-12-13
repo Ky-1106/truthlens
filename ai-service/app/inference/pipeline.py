@@ -13,13 +13,15 @@ from PIL import Image
 
 from app.config import Settings
 from app.explainability.render import overlay, png_base64
-from app.media.faces import FaceDetector, crop_face, get_detector, preprocessing_version
+from app.forensics import paste as paste_logic
+from app.forensics.seam import analyse_seam
+from app.media.faces import FaceDetector, crop_from_box, get_detector, largest_face, preprocessing_version
 from app.media.image import load_image
 from app.media.pdf import render_pdf
 from app.media.preprocess import PREPROCESSING_VERSION, preprocess_image
 from app.media.video import sample_video
 from app.models.base import DeepfakeModel
-from app.schemas import Aggregate, Coverage, ExplanationImages, InferenceResponse, ItemResult
+from app.schemas import Aggregate, Coverage, ExplanationImages, InferenceResponse, ItemResult, SeamItem
 
 AGGREGATION_STRATEGY = (
     "mean calibrated manipulation probability across SCORED items (truth score = 100 x (1 - mean p)); "
@@ -39,6 +41,10 @@ EXPLANATION_NOTICE = (
     "regions that raised the manipulated-like score. Attention rollout (ViT-B/16 branch) shows where the "
     "transformer looked, which does not necessarily mean those regions drove the verdict. The two methods "
     "differ and may disagree."
+)
+SEAM_EXPLANATION_NOTICE = (
+    " The face/neck mismatch map is a measurement of skin colour, texture and edge differences between the face and the "
+    "neck, not a neural-network explanation. Warmer colours mark areas that do not match the face."
 )
 NO_FACE_NOTE = "No face detected, so this item cannot be scored by the face-based model."
 
@@ -116,7 +122,8 @@ def _analyse_model(d: Decoded, media_type: str, model: DeepfakeModel, settings: 
     calibration = model.calibration  # type: ignore[attr-defined]
     detector = _detector(settings.face_model_path)
 
-    crops = [crop_face(img, detector) for img in d.images]
+    boxes = [largest_face(img, detector) for img in d.images]
+    crops = [None if b is None else crop_from_box(img, b) for img, b in zip(d.images, boxes)]
     scored_idx = [i for i, c in enumerate(crops) if c is not None]
     probs: dict[int, float] = {}
     if scored_idx:
@@ -136,6 +143,7 @@ def _analyse_model(d: Decoded, media_type: str, model: DeepfakeModel, settings: 
                                     note=NO_FACE_NOTE))
     d.coverage.scored = len(scored_idx)
     explained = _explain(model, crops, probs, settings, items)
+    seam_results = _seam(d.images, boxes, scored_idx, items, settings) if settings.seam_analysis else None
 
     if probs:
         mean_p = float(np.mean(list(probs.values())))
@@ -150,11 +158,36 @@ def _analyse_model(d: Decoded, media_type: str, model: DeepfakeModel, settings: 
         aggregate = Aggregate(truthScore=None, confidence=0.0, predictedClass="INCONCLUSIVE", riskBand=None,
                               strategy=AGGREGATION_STRATEGY, maxRiskSequenceNumber=None)
 
+    if seam_results is not None and probs:
+        finding = paste_logic.summarise([seam_results.get(i) for i in scored_idx])
+        aggregate.predictedClass, aggregate.riskBand, finding.raisedVerdict = paste_logic.raise_verdict(
+            aggregate.predictedClass, aggregate.riskBand, finding)
+        aggregate.paste = finding
+
+    seam_maps = any(it.explanation and it.explanation.seamImage for it in items)
+    notice = (EXPLANATION_NOTICE if explained else "") + (SEAM_EXPLANATION_NOTICE if seam_maps else "")
     return InferenceResponse(
         inferenceMode="MODEL", modelVersion=model.info.model_version,
         preprocessingVersion=preprocessing_version(detector), mediaType=media_type,  # type: ignore[arg-type]
         aggregate=aggregate, items=items, coverage=d.coverage, notice=MODEL_NOTICE,
-        explanationNotice=EXPLANATION_NOTICE if explained else None, processingMs=0)
+        explanationNotice=notice.strip() or None, processingMs=0)
+
+
+def _seam(images, boxes, scored_idx, items: list[ItemResult], settings: Settings) -> dict:
+    """Face/neck seam analysis of every scored item. Maps are attached to the most suspicious items (flagged ones first)."""
+    results = {i: analyse_seam(images[i], boxes[i], with_map=False) for i in scored_idx}
+    for i, r in results.items():
+        items[i].seam = SeamItem(assessable=r.assessable, flagged=r.flagged, score=None if r.score is None else round(r.score, 4), reason=r.reason)
+    limit = max(settings.max_explained_items, 1)
+    ranked = sorted((i for i in scored_idx if results[i].assessable and results[i].flagged), key=lambda i: results[i].score or 0.0, reverse=True)[:limit]
+    for i in ranked:
+        full = analyse_seam(images[i], boxes[i], with_map=True)
+        image = png_base64(overlay(full.crop, full.heat))
+        ex = items[i].explanation
+        if ex is None:
+            ex = items[i].explanation = ExplanationImages(faceImage=png_base64(crop_from_box(images[i], boxes[i])), gradcam=None, attention=None)
+        ex.seamImage = image
+    return results
 
 
 def _explain(model, crops, probs: dict[int, float], settings: Settings, items: list[ItemResult]) -> bool:

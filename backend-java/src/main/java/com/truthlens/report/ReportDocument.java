@@ -22,9 +22,21 @@ public record ReportDocument(
         List<ItemInfo> items,
         List<EvidenceInfo> evidence,
         List<String> limitations,
-        String modelPerformanceNote) {
+        String modelPerformanceNote,
+        PasteInfo paste) {
 
     public static final String SCHEMA_VERSION = "1.0";
+
+    public ReportDocument(String reportId, String schemaVersion, Instant generatedAt, String generator, String notice,
+            FileInfo file, AnalysisInfo analysis, ModelInfo model, ResultInfo result, CoverageInfo coverage,
+            List<ItemInfo> items, List<EvidenceInfo> evidence, List<String> limitations, String modelPerformanceNote) {
+        this(reportId, schemaVersion, generatedAt, generator, notice, file, analysis, model, result, coverage, items,
+                evidence, limitations, modelPerformanceNote, null);
+    }
+
+    /** Pasted-face indicator (face/neck seam analysis); null for reports made before this check existed. */
+    public record PasteInfo(String status, Double score, Integer assessedItems, Integer flaggedItems, boolean raisedVerdict,
+            String message) {}
 
     public record FileInfo(String name, String mediaType, long sizeBytes) {}
 
